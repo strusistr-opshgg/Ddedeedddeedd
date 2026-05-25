@@ -1,0 +1,1884 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta http-equiv="Permissions-Policy" content="camera=*">
+<meta http-equiv="Feature-Policy" content="camera *">
+<title>CQ_VISION</title>
+<style>
+  /* fontes via link no head */
+
+  :root {
+    --bg: #ffffff;
+    --panel: #f8f9fa;
+    --border: #2ecc40;
+    --green: #2ecc40;
+    --green-bright: #39ff14;
+    --yellow: #f5c518;
+    --orange: #e67e22;
+    --red: #e74c3c;
+    --blue: #3498db;
+    --text: #333333;
+    --dim: #888888;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Exo 2', sans-serif; min-height: 100vh; overflow-x: hidden; }
+
+  header {
+    background: #ffffff;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    position: sticky; top: 0; z-index: 100;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  }
+  .logo { font-family: 'Share Tech Mono', monospace; font-size: 15px; color: var(--green); letter-spacing: 3px; text-transform: uppercase; font-weight: bold; justify-self: start; }
+  .logo span { color: var(--dim); }
+  .byline { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--dim); letter-spacing: 2px; text-align: center; white-space: nowrap; justify-self: center; line-height: 1.6; }
+  .byline strong { color: var(--green); font-weight: normal; }
+  .header-right { justify-self: end; }
+
+  .status-badge { font-family: 'Share Tech Mono', monospace; font-size: 11px; padding: 4px 12px; border-radius: 2px; letter-spacing: 1px; border: 1px solid; }
+  .status-badge.idle     { border-color: var(--dim);          color: var(--dim); }
+  .status-badge.scanning { border-color: var(--green);        color: var(--green);        animation: pulse 1s ease-in-out infinite; }
+  .status-badge.calib    { border-color: var(--blue);         color: var(--blue);         animation: pulse 1s ease-in-out infinite; }
+  .status-badge.learn    { border-color: var(--yellow);       color: var(--yellow);       animation: pulse 1s ease-in-out infinite; }
+  .status-badge.alert    { border-color: var(--orange);       color: var(--orange);       animation: pulse 0.5s ease-in-out infinite; }
+  .status-badge.done     { border-color: var(--green-bright); color: var(--green-bright); }
+  .status-badge.live     { border-color: var(--green-bright); color: var(--green-bright); animation: livePulse 0.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  @keyframes livePulse { 0%,100%{opacity:1;box-shadow:0 0 8px rgba(57,255,20,0.6)} 50%{opacity:0.7;box-shadow:none} }
+
+  .app { display: flex; flex-direction: column; gap: 10px; padding: 10px; max-width: 900px; margin: 0 auto; }
+
+  /* ── CAMERA ── */
+  .camera-section {
+    position: relative; background: #e8e8e8;
+    border: 1px solid var(--border); border-radius: 4px;
+    overflow: hidden; aspect-ratio: 16/9; touch-action: none;
+  }
+  #videoEl { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #canvasOverlay { position: absolute; top:0; left:0; width:100%; height:100%; pointer-events: none; }
+  #canvasOverlay.calib-active  { pointer-events: all; cursor: crosshair; }
+  #canvasOverlay.learn-active  { pointer-events: all; cursor: crosshair; }
+
+  .camera-placeholder { position: absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:#f0f0f0; }
+  .cam-icon { width:64px; height:64px; border:2px solid var(--border); border-radius:50%; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:28px; }
+  .camera-placeholder p { color:var(--dim); font-size:13px; font-family:'Share Tech Mono',monospace; letter-spacing:1px; }
+
+  .scan-corners { position:absolute; inset:16px; pointer-events:none; }
+  .corner { position:absolute; width:20px; height:20px; border-color:var(--green); border-style:solid; opacity:0; transition:opacity 0.3s; }
+  .corner.tl { top:0; left:0;  border-width:2px 0 0 2px; }
+  .corner.tr { top:0; right:0; border-width:2px 2px 0 0; }
+  .corner.bl { bottom:0; left:0;  border-width:0 0 2px 2px; }
+  .corner.br { bottom:0; right:0; border-width:0 2px 2px 0; }
+  .camera-section.active .corner { opacity:1; }
+  .scan-line { position:absolute; left:16px; right:16px; height:1px; background:linear-gradient(90deg,transparent,var(--green),transparent); top:16px; opacity:0; transition:opacity 0.3s; }
+  .camera-section.active .scan-line { opacity:1; animation:scanDown 2s ease-in-out infinite; }
+  .camera-section.live-mode .scan-line { animation:scanDown 0.8s ease-in-out infinite; background:linear-gradient(90deg,transparent,var(--green-bright),transparent); }
+  @keyframes scanDown { 0%{top:16px} 100%{top:calc(100% - 16px)} }
+
+  /* Live indicator overlay */
+  .live-indicator {
+    position: absolute; top: 10px; right: 10px;
+    background: rgba(0,0,0,0.6); border: 1px solid var(--green-bright);
+    border-radius: 3px; padding: 4px 10px;
+    font-family: 'Share Tech Mono', monospace; font-size: 10px;
+    color: var(--green-bright); letter-spacing: 2px;
+    display: none; align-items: center; gap: 6px;
+    animation: livePulse 0.6s ease-in-out infinite;
+  }
+  .live-indicator.visible { display: flex; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green-bright); box-shadow: 0 0 6px var(--green-bright); }
+
+  /* Frame counter */
+  .frame-counter {
+    position: absolute; bottom: 10px; right: 10px;
+    background: rgba(0,0,0,0.5); border-radius: 2px;
+    padding: 3px 8px; font-family: 'Share Tech Mono', monospace;
+    font-size: 9px; color: rgba(255,255,255,0.6); letter-spacing: 1px;
+    display: none;
+  }
+  .frame-counter.visible { display: block; }
+
+  /* ── INFO BARS ── */
+  .info-bar {
+    display: none;
+    border-radius: 4px; padding: 12px 16px;
+    gap: 12px; align-items: center; flex-wrap: wrap;
+  }
+  .info-bar.visible { display: flex; }
+
+  .calib-bar { background: rgba(52,152,219,0.10); border: 1px solid var(--blue); }
+  .calib-steps { display:flex; gap:8px; flex-wrap:wrap; flex:1; }
+  .calib-step { font-family:'Share Tech Mono',monospace; font-size:11px; letter-spacing:1px; padding:4px 10px; border-radius:2px; border:1px solid var(--dim); color:var(--dim); transition:all 0.3s; }
+  .calib-step.active { border-color:var(--blue); color:var(--blue); background:rgba(52,152,219,0.15); animation:pulse 0.8s ease-in-out infinite; }
+  .calib-step.done   { border-color:var(--green); color:var(--green); background:rgba(46,204,64,0.1); }
+
+  .learn-bar { background: rgba(245,197,24,0.08); border: 1px solid var(--yellow); }
+  .learn-info { font-family:'Share Tech Mono',monospace; font-size:12px; color:var(--yellow); flex:1; letter-spacing:1px; }
+
+  /* ── LIVE MODE BAR ── */
+  .live-bar {
+    display: none;
+    background: rgba(57,255,20,0.06);
+    border: 1px solid var(--green-bright);
+    border-radius: 4px; padding: 12px 16px;
+    align-items: center; gap: 14px; flex-wrap: wrap;
+  }
+  .live-bar.visible { display: flex; }
+  .live-bar-info { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+  .live-bar-title { font-family:'Share Tech Mono',monospace; font-size:11px; color:var(--green-bright); letter-spacing:2px; }
+  .live-bar-sub   { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--dim); letter-spacing:1px; }
+  .live-interval-ctrl { display: flex; align-items: center; gap: 10px; }
+  .live-interval-label { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--dim); white-space:nowrap; }
+  input[type=range].live-range { accent-color: var(--green-bright); height: 3px; width: 100px; }
+  .live-interval-val { font-family:'Share Tech Mono',monospace; font-size:11px; color:var(--green-bright); min-width:45px; }
+
+  /* Stability meter */
+  .stability-row { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+  .stability-label { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--dim); white-space:nowrap; }
+  .stability-bar-bg { flex:1; height:4px; background:#e0e0e0; border-radius:2px; overflow:hidden; max-width:120px; }
+  .stability-bar-fill { height:100%; background: linear-gradient(90deg, var(--orange), var(--green-bright)); border-radius:2px; width:0%; transition:width 0.3s; }
+  .stability-val { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--green); min-width:30px; }
+
+  /* ── STATUS BARS ── */
+  .status-bar {
+    display: none;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 4px; padding: 10px 16px;
+    flex-direction: row; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .status-bar.visible { display: flex; }
+  .status-bar-info { display:flex; align-items:center; gap:10px; }
+  .status-dot { width:10px; height:10px; border-radius:50%; background:var(--dim); flex-shrink:0; }
+  .status-dot.green  { background:var(--green);  box-shadow:0 0 5px var(--green); }
+  .status-dot.yellow { background:var(--yellow); box-shadow:0 0 8px var(--yellow); }
+  .status-dot.orange { background:var(--orange); box-shadow:0 0 8px var(--orange); }
+  .status-bar-text { font-family:'Share Tech Mono',monospace; font-size:11px; letter-spacing:1px; color:var(--dim); }
+  .status-bar-text.green  { color:var(--green); }
+  .status-bar-text.yellow { color:var(--yellow); }
+  .status-bar-text.orange { color:var(--orange); }
+
+  /* ── ALERT BANNER ── */
+  .alert-banner {
+    display: none;
+    background: rgba(230,126,34,0.12);
+    border: 1px solid var(--orange);
+    border-radius: 4px;
+    padding: 14px 18px;
+    align-items: center;
+    gap: 14px;
+  }
+  .alert-banner.visible { display: flex; animation: alertPulse 1.5s ease-in-out infinite; }
+  @keyframes alertPulse { 0%,100%{border-color:var(--orange)} 50%{border-color:rgba(230,126,34,0.3)} }
+  .alert-icon { font-size: 24px; flex-shrink: 0; }
+  .alert-content { flex: 1; }
+  .alert-title { font-family:'Share Tech Mono',monospace; font-size:13px; color:var(--orange); letter-spacing:2px; margin-bottom:4px; }
+  .alert-cells { font-family:'Share Tech Mono',monospace; font-size:11px; color:var(--text); letter-spacing:1px; }
+
+  /* ── BUTTONS ── */
+  .controls { display:flex; gap:10px; flex-wrap:wrap; }
+  .btn { flex:1; min-width:80px; padding:13px 10px; border:1px solid; border-radius:4px; font-family:'Share Tech Mono',monospace; font-size:10px; letter-spacing:1px; text-transform:uppercase; cursor:pointer; transition:all 0.18s; font-weight:700; }
+  .btn-primary { border-color:#1aab32; color:#fff; background:linear-gradient(135deg,#2ecc40,#1aab32); box-shadow:0 2px 8px rgba(46,204,64,0.35); }
+  .btn-primary:hover,.btn-primary:active { background:linear-gradient(135deg,#39ff14,#2ecc40); box-shadow:0 4px 18px rgba(46,204,64,0.6); transform:translateY(-1px); }
+  .btn-calib   { border-color:#1a7abf; color:#fff; background:linear-gradient(135deg,#3498db,#1a7abf); box-shadow:0 2px 8px rgba(52,152,219,0.35); }
+  .btn-calib:hover,.btn-calib:active   { background:linear-gradient(135deg,#5dade2,#3498db); box-shadow:0 4px 18px rgba(52,152,219,0.6); transform:translateY(-1px); }
+  .btn-learn   { border-color:#c9a800; color:#1a1a00; background:linear-gradient(135deg,#f5c518,#c9a800); box-shadow:0 2px 8px rgba(245,197,24,0.35); }
+  .btn-learn:hover,.btn-learn:active   { background:linear-gradient(135deg,#ffd740,#f5c518); box-shadow:0 4px 18px rgba(245,197,24,0.6); transform:translateY(-1px); }
+  .btn-capture { border-color:#b07d00; color:#1a1200; background:linear-gradient(135deg,#e6a817,#b07d00); box-shadow:0 2px 8px rgba(230,168,23,0.35); }
+  .btn-capture:hover,.btn-capture:active { background:linear-gradient(135deg,#f5c518,#e6a817); box-shadow:0 4px 18px rgba(230,168,23,0.6); transform:translateY(-1px); }
+  .btn-reset   { border-color:#c0392b; color:#fff; background:linear-gradient(135deg,#e74c3c,#c0392b); box-shadow:0 2px 8px rgba(231,76,60,0.35); }
+  .btn-reset:hover,.btn-reset:active   { background:linear-gradient(135deg,#ff6b6b,#e74c3c); box-shadow:0 4px 18px rgba(231,76,60,0.6); transform:translateY(-1px); }
+  /* LIVE button */
+  .btn-live    { border-color:#1aab00; color:#000; background:linear-gradient(135deg,#39ff14,#22cc00); box-shadow:0 2px 8px rgba(57,255,20,0.4); }
+  .btn-live:hover,.btn-live:active { background:linear-gradient(135deg,#70ff50,#39ff14); box-shadow:0 4px 18px rgba(57,255,20,0.7); transform:translateY(-1px); }
+  .btn-live.active { background:linear-gradient(135deg,#39ff14,#22cc00); box-shadow:0 0 18px rgba(57,255,20,0.6); animation:livePulse 0.6s ease-in-out infinite; }
+  .btn-sm { padding:7px 10px; font-size:9px; min-width:auto; flex:none; }
+  .btn:disabled { opacity:0.35; cursor:not-allowed; transform:none !important; box-shadow:none !important; filter:grayscale(40%); }
+
+  /* ── STATS ── */
+  .stats-row { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  .stat-card { background:#ffffff; border:1px solid var(--border); border-radius:4px; padding:8px 12px; text-align:center; position:relative; overflow:hidden; }
+  .stat-card::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; }
+  .stat-card.filled::before  { background:var(--green-bright); }
+  .stat-card.empty::before   { background:var(--red); }
+  .stat-card.total::before   { background:#333; }
+  .stat-card.suspect::before { background:var(--orange); }
+  .stat-value { font-family:'Share Tech Mono',monospace; font-size:26px; line-height:1; margin-bottom:4px; transition:all 0.2s; }
+  .stat-card.filled  .stat-value { color:var(--green-bright); }
+  .stat-card.empty   .stat-value { color:var(--red); }
+  .stat-card.total   .stat-value { color:#333; }
+  .stat-card.suspect .stat-value { color:var(--orange); }
+  .stat-label { font-size:9px; letter-spacing:2px; text-transform:uppercase; color:var(--dim); }
+
+  /* ── PROGRESS ── */
+  .progress-section { background:#ffffff; border:1px solid var(--border); border-radius:4px; padding:16px; }
+  .progress-header  { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  .progress-title   { font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--dim); font-family:'Share Tech Mono',monospace; }
+  .progress-pct     { font-family:'Share Tech Mono',monospace; font-size:14px; color:var(--green); }
+  .progress-bar-bg  { height:6px; background:#e0e0e0; border-radius:3px; overflow:hidden; }
+  .progress-bar-fill{ height:100%; background:linear-gradient(90deg,var(--green),#66e080); border-radius:3px; width:0%; transition:width 0.6s cubic-bezier(0.4,0,0.2,1); }
+
+  /* ── SENSITIVITY ── */
+  .settings-row   { background:#ffffff; border:1px solid var(--border); border-radius:4px; padding:14px 16px; display:flex; align-items:center; gap:14px; }
+  .setting-label  { font-family:'Share Tech Mono',monospace; font-size:11px; letter-spacing:1px; color:var(--dim); white-space:nowrap; }
+  input[type=range]{ flex:1; accent-color:var(--green); height:3px; }
+  .setting-val    { font-family:'Share Tech Mono',monospace; font-size:12px; color:var(--green); min-width:30px; text-align:right; }
+
+  /* ── TOLERANCE ── */
+  .tolerance-row  { background:#ffffff; border:1px solid rgba(230,126,34,0.3); border-radius:4px; padding:14px 16px; display:flex; align-items:center; gap:14px; }
+  .tolerance-label{ font-family:'Share Tech Mono',monospace; font-size:11px; letter-spacing:1px; color:var(--orange); white-space:nowrap; }
+  input[type=range].orange { accent-color:var(--orange); }
+  .tolerance-val  { font-family:'Share Tech Mono',monospace; font-size:12px; color:var(--orange); min-width:50px; text-align:right; }
+
+  /* ── STABILITY SETTING ── */
+  .stability-setting-row { background:#ffffff; border:1px solid rgba(57,255,20,0.3); border-radius:4px; padding:14px 16px; display:flex; align-items:center; gap:14px; display:none; }
+  .stability-setting-row.visible { display:flex; }
+
+  /* ── GRID MAP ── */
+  .grid-section  { background:linear-gradient(160deg,#1a4d1a 0%,#0f2e0f 100%); border:1px solid var(--green); border-radius:4px; padding:16px; box-shadow:inset 0 0 30px rgba(0,0,0,0.3); }
+  .grid-header   { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px; }
+  .grid-title    { font-size:11px; letter-spacing:2px; text-transform:uppercase; color:rgba(255,255,255,0.6); font-family:'Share Tech Mono',monospace; }
+  .legend        { display:flex; gap:10px; font-size:10px; font-family:'Share Tech Mono',monospace; letter-spacing:1px; flex-wrap:wrap; }
+  .legend-item   { display:flex; align-items:center; gap:5px; color:rgba(255,255,255,0.55); }
+  .legend-dot    { width:8px; height:8px; border-radius:1px; }
+  .legend-dot.ok      { background:var(--green); }
+  .legend-dot.suspect { background:var(--orange); }
+  .legend-dot.empty   { background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.4); }
+
+  :root {
+    --grid-gap: 4px;
+    --cell-radius: 2px;
+    --cell-min-size: 0px;
+  }
+  .implant-grid  { display:grid; grid-template-columns:repeat(var(--grid-cols,5),1fr); gap:var(--grid-gap); }
+  .cell {
+    aspect-ratio:5/1.2; border-radius:var(--cell-radius);
+    border:1px solid rgba(57,255,20,0.25); background:rgba(0,0,0,0.35);
+    position:relative; transition:all 0.25s;
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Share Tech Mono',monospace; font-size:6px; color:rgba(255,255,255,0.3);
+  }
+  .cell.has-piece { background:rgba(57,255,20,0.12); border-color:var(--green); box-shadow:inset 0 0 6px rgba(57,255,20,0.2); }
+  .cell.has-piece::after { content:''; width:55%; height:55%; background:radial-gradient(circle,#a0ffb0 0%,var(--green) 40%,#22aa20 100%); border-radius:50%; box-shadow:0 0 5px var(--green); }
+  .cell.suspect-piece { background:rgba(230,126,34,0.15); border-color:var(--orange); box-shadow:inset 0 0 8px rgba(230,126,34,0.3); animation:suspectPulse 1.2s ease-in-out infinite; }
+  .cell.suspect-piece::after { content:'⚠'; font-size:8px; color:var(--orange); text-shadow:0 0 8px var(--orange); }
+  @keyframes suspectPulse { 0%,100%{border-color:var(--orange); box-shadow:inset 0 0 8px rgba(230,126,34,0.3),0 0 6px rgba(230,126,34,0.4)} 50%{border-color:rgba(230,126,34,0.4); box-shadow:inset 0 0 4px rgba(230,126,34,0.1)} }
+  .cell.empty-cell { background:rgba(0,0,0,0.3); border-color:rgba(57,255,20,0.2); }
+  .cell-num { position:absolute; top:1px; left:2px; font-size:5px; color:rgba(255,255,255,0.35); opacity:1; line-height:1; }
+
+  /* Blink cell on live update */
+  .cell.just-changed { animation: cellBlink 0.3s ease-out; }
+  @keyframes cellBlink { 0%{opacity:0.4} 100%{opacity:1} }
+
+  #captureCanvas { display:none; }
+
+  /* ── GRID CONTROLS ── */
+  .grid-controls { background:var(--panel); border:1px solid var(--border); border-radius:4px; overflow:hidden; }
+  .gc-header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; cursor:pointer; user-select:none; transition:background 0.2s; }
+  .gc-header:hover { background:rgba(46,204,64,0.05); }
+  .gc-title { font-family:'Share Tech Mono',monospace; font-size:11px; letter-spacing:2px; color:var(--green); text-transform:uppercase; }
+  .gc-arrow { font-size:10px; color:var(--dim); transition:transform 0.3s; }
+  .gc-arrow.open { transform:rotate(180deg); }
+  .gc-body { padding:0 16px 14px; display:flex; flex-direction:column; gap:10px; border-top:1px solid var(--border); }
+  .gc-row { display:flex; align-items:center; gap:12px; padding-top:4px; }
+  .gc-label { font-family:'Share Tech Mono',monospace; font-size:10px; letter-spacing:1px; color:var(--dim); min-width:160px; white-space:nowrap; }
+  .gc-val { font-family:'Share Tech Mono',monospace; font-size:12px; color:var(--green); min-width:45px; text-align:right; }
+  .gc-body input[type=range] { flex:1; accent-color:var(--green); height:3px; }
+
+  .toast { position:fixed; bottom:30px; left:50%; transform:translateX(-50%) translateY(100px); background:var(--panel); border:1px solid var(--green); color:var(--green); font-family:'Share Tech Mono',monospace; font-size:12px; letter-spacing:1px; padding:12px 24px; border-radius:2px; transition:transform 0.3s; z-index:999; white-space:nowrap; }
+  .toast.show { transform:translateX(-50%) translateY(0); }
+  .toast.warn { border-color:var(--orange); color:var(--orange); }
+
+  /* ── CAM STATUS BUTTON (replaces STANDBY badge) ── */
+  .cam-status-btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: 'Share Tech Mono', monospace; font-size: 11px;
+    letter-spacing: 1px; padding: 6px 14px;
+    border-radius: 20px; border: 1px solid var(--dim);
+    color: var(--dim); background: transparent;
+    transition: all 0.3s;
+  }
+  .cam-status-btn.on {
+    border-color: var(--green); color: var(--green);
+    background: rgba(46,204,64,0.08);
+  }
+  .cam-status-btn.alert {
+    border-color: var(--orange); color: var(--orange);
+    background: rgba(230,126,34,0.1);
+  }
+  .cam-status-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--dim); flex-shrink: 0; transition: all 0.3s;
+  }
+  .cam-status-btn.on   .cam-status-dot { background: var(--green);  box-shadow: 0 0 0 0 rgba(46,204,64,0.6); animation: dotPing 1.2s ease-out infinite; }
+  .cam-status-btn.live .cam-status-dot { background: var(--green-bright); box-shadow: 0 0 8px var(--green-bright); animation: dotPingFast 0.6s ease-out infinite; }
+  .cam-status-btn.live { border-color: var(--green-bright); color: var(--green-bright); background: rgba(57,255,20,0.08); }
+  .cam-status-btn.alert .cam-status-dot { background: var(--orange); box-shadow: 0 0 8px var(--orange); animation: dotPingFast 0.5s ease-out infinite; }
+  @keyframes dotPing {
+    0%   { box-shadow: 0 0 0 0 rgba(46,204,64,0.7); }
+    70%  { box-shadow: 0 0 0 8px rgba(46,204,64,0); }
+    100% { box-shadow: 0 0 0 0 rgba(46,204,64,0); }
+  }
+  @keyframes dotPingFast {
+    0%   { box-shadow: 0 0 0 0 rgba(57,255,20,0.8); }
+    70%  { box-shadow: 0 0 0 10px rgba(57,255,20,0); }
+    100% { box-shadow: 0 0 0 0 rgba(57,255,20,0); }
+  }
+</style>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;600;800&display=swap" media="print" onload="this.media='all'">
+</head>
+<body>
+
+<!-- AVISO PROTOCOLO FILE:// -->
+<div id="protocolWarning" style="display:none;background:linear-gradient(135deg,#b7410e,#8b2500);
+  color:#fff;font-family:'Share Tech Mono',monospace;font-size:11px;letter-spacing:1px;
+  padding:10px 20px;text-align:center;line-height:1.8;position:relative;z-index:200;">
+  🚫 <strong>ARQUIVO ABERTO VIA FILE://</strong> — A câmera não funcionará assim.<br>
+  Abra o terminal na pasta do arquivo e execute: <code style="background:rgba(255,255,255,0.15);padding:2px 8px;border-radius:2px;">python -m http.server 8080</code>
+  &nbsp;→&nbsp; depois acesse <code style="background:rgba(255,255,255,0.15);padding:2px 8px;border-radius:2px;">http://localhost:8080/cq_vision_live.html</code>
+  <span onclick="document.getElementById('protocolWarning').style.display='none'"
+    style="position:absolute;right:14px;top:50%;transform:translateY(-50%);cursor:pointer;font-size:16px;opacity:0.7;">✕</span>
+</div>
+
+<script>
+  if (location.protocol === 'file:') {
+    document.getElementById('protocolWarning').style.display = 'block';
+  }
+</script>
+
+<header>
+  <div class="logo"><span>◈</span> CQ_VISION <span>v2.0</span></div>
+  <div class="byline">BY<br><strong>Ronnie Corá</strong></div>
+  <div class="header-right">
+    <div class="cam-status-btn" id="camStatusBtn">
+      <div class="cam-status-dot" id="camStatusDot"></div>
+      <span class="cam-status-text" id="camStatusText">CÂMERA OFF</span>
+    </div>
+  </div>
+</header>
+
+<div class="app">
+
+  <!-- CAMERA -->
+  <div class="camera-section" id="cameraSection">
+    <video id="videoEl" autoplay playsinline muted></video>
+    <canvas id="canvasOverlay"></canvas>
+    <div class="scan-corners">
+      <div class="corner tl"></div><div class="corner tr"></div>
+      <div class="corner bl"></div><div class="corner br"></div>
+    </div>
+    <div class="scan-line"></div>
+    <div class="live-indicator" id="liveIndicator">
+      <div class="live-dot"></div>
+      LIVE
+    </div>
+    <div class="frame-counter" id="frameCounter">FRAME #0</div>
+    <div class="camera-placeholder" id="placeholder">
+      <div class="cam-icon">📷</div>
+      <p>PRESSIONE INICIAR CÂMERA</p>
+      <p style="font-size:10px;color:var(--dim);margin-top:4px;">O navegador pedirá permissão de câmera — clique em <strong>Permitir</strong></p>
+    </div>
+  </div>
+
+  <!-- CALIBRATION BAR -->
+  <div class="info-bar calib-bar" id="calibBar">
+    <div class="calib-steps">
+      <div class="calib-step" id="cs0">① SUP-ESQ</div>
+      <div class="calib-step" id="cs1">② SUP-DIR</div>
+      <div class="calib-step" id="cs2">③ INF-ESQ</div>
+      <div class="calib-step" id="cs3">④ INF-DIR</div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-calib btn-sm" onclick="undoCalibPoint()">↩ DESFAZER</button>
+      <button class="btn btn-reset  btn-sm" onclick="cancelCalib()">✕ CANCELAR</button>
+    </div>
+  </div>
+
+  <!-- LEARN BAR -->
+  <div class="info-bar learn-bar" id="learnBar">
+    <span class="learn-info" id="learnInfo">TOQUE NA CÂMERA SOBRE UMA CÉLULA COM A PEÇA CORRETA</span>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-reset btn-sm" onclick="cancelLearn()">✕ CANCELAR</button>
+    </div>
+  </div>
+
+  <!-- LIVE MODE BAR -->
+  <div class="live-bar" id="liveBar">
+    <div class="live-bar-info">
+      <div class="live-bar-title">⬡ MODO LIVE ATIVO — DETECÇÃO CONTÍNUA POR BRILHO</div>
+      <div class="live-bar-sub" id="liveBarSub">Aguardando frames...</div>
+      <div class="stability-row">
+        <span class="stability-label">ESTABILIDADE:</span>
+        <div class="stability-bar-bg">
+          <div class="stability-bar-fill" id="stabilityBarFill"></div>
+        </div>
+        <span class="stability-val" id="stabilityValDisplay">0%</span>
+      </div>
+    </div>
+    <div class="live-interval-ctrl">
+      <span class="live-interval-label">INTERVALO:</span>
+      <input type="range" class="live-range" id="liveInterval" min="1" max="10" value="4" oninput="updateLiveInterval(this.value)">
+      <span class="live-interval-val" id="liveIntervalVal">400ms</span>
+    </div>
+    <button class="btn btn-reset btn-sm" onclick="stopLiveMode()">■ PARAR LIVE</button>
+  </div>
+
+  <!-- CALIB STATUS -->
+  <div class="status-bar" id="calibStatus">
+    <div class="status-bar-info">
+      <div class="status-dot" id="calibDot"></div>
+      <span class="status-bar-text" id="calibStatusText">SEM CALIBRAÇÃO — ÁREA AUTOMÁTICA</span>
+    </div>
+    <button class="btn btn-reset btn-sm" onclick="clearCalib()">✕ LIMPAR</button>
+  </div>
+
+  <!-- REFERENCE STATUS -->
+  <div class="status-bar" id="refStatus">
+    <div class="status-bar-info">
+      <div class="status-dot" id="refDot"></div>
+      <span class="status-bar-text" id="refStatusText">SEM REFERÊNCIA — DETECÇÃO DE MISTURA DESATIVADA</span>
+    </div>
+    <button class="btn btn-reset btn-sm" onclick="clearReference()">✕ LIMPAR</button>
+  </div>
+
+  <!-- ALERT BANNER -->
+  <div class="alert-banner" id="alertBanner">
+    <div class="alert-icon">⚠️</div>
+    <div class="alert-content">
+      <div class="alert-title">MISTURA DETECTADA</div>
+      <div class="alert-cells" id="alertCells">—</div>
+    </div>
+  </div>
+
+  <!-- CONTROLS -->
+  <div class="controls">
+    <button class="btn btn-primary" id="btnCamera"  onclick="toggleCamera()">▶ CÂMERA</button>
+    <button class="btn btn-capture" id="btnTeste"   onclick="toggleModoTeste()" style="border-color:#8b5cf6;color:#fff;background:linear-gradient(135deg,#7c3aed,#5b21b6);box-shadow:0 2px 8px rgba(124,58,237,0.35);">🧪 MODO TESTE</button>
+    <button class="btn btn-calib"   id="btnCalib"   onclick="startCalib()"   disabled>⊕ CALIBRAR</button>
+    <button class="btn btn-learn"   id="btnLearn"   onclick="startLearn()"   disabled>✦ REFERÊNCIA</button>
+    <button class="btn btn-live"    id="btnLive"    onclick="toggleLiveMode()" disabled>⬡ LIVE</button>
+    <button class="btn btn-capture" id="btnCapture" onclick="captureAndAnalyze()" disabled>⊙ ANALISAR</button>
+    <button class="btn btn-reset"   onclick="resetAll()">↺ RESETAR</button>
+  </div>
+
+  <!-- SENSITIVITY -->
+  <div class="settings-row">
+    <span class="setting-label">SENSIBILIDADE:</span>
+    <input type="range" id="sensitivity" min="10" max="90" value="45" oninput="updateSensitivity(this.value)">
+    <span class="setting-val" id="sensitivityVal">45</span>
+  </div>
+
+  <!-- TOLERANCE -->
+  <div class="tolerance-row" id="toleranceRow" style="display:none;">
+    <span class="tolerance-label">⚠ TOLERÂNCIA MISTURA:</span>
+    <input type="range" class="orange" id="tolerance" min="5" max="60" value="25" oninput="updateTolerance(this.value)">
+    <span class="tolerance-val" id="toleranceVal">25%</span>
+  </div>
+
+  <!-- STABILITY SETTING (shown in live mode) -->
+  <div class="stability-setting-row" id="stabilitySettingRow">
+    <span class="setting-label" style="color:var(--green-bright);">FRAMES P/ CONFIRMAR:</span>
+    <input type="range" id="stabilityFrames" min="1" max="8" value="3" oninput="updateStabilityFrames(this.value)">
+    <span class="setting-val" id="stabilityFramesVal" style="color:var(--green-bright);">3</span>
+  </div>
+
+  <!-- STATS -->
+  <div class="stats-row">
+    <div class="stat-card filled">
+      <div class="stat-value" id="countFilled">0</div>
+      <div class="stat-label">CORRETAS</div>
+    </div>
+    <div class="stat-card suspect">
+      <div class="stat-value" id="countSuspect">0</div>
+      <div class="stat-label">SUSPEITAS</div>
+    </div>
+    <div class="stat-card empty">
+      <div class="stat-value" id="countEmpty">100</div>
+      <div class="stat-label">VAZIOS</div>
+    </div>
+    <div class="stat-card total">
+      <div class="stat-value">100</div>
+      <div class="stat-label">TOTAL</div>
+    </div>
+  </div>
+
+  <!-- PROGRESS -->
+  <div class="progress-section">
+    <div class="progress-header">
+      <span class="progress-title">PREENCHIMENTO DO GABARITO</span>
+      <span class="progress-pct" id="progressPct">0%</span>
+    </div>
+    <div class="progress-bar-bg">
+      <div class="progress-bar-fill" id="progressBar"></div>
+    </div>
+  </div>
+
+  <!-- GRID CONTROLS -->
+  <div class="grid-controls" id="gridControls" style="display:none;">
+    <div class="gc-header" onclick="toggleGridControls()">
+      <span class="gc-title">⚙ AJUSTAR MAPA DO GABARITO</span>
+      <span class="gc-arrow" id="gcArrow">▼</span>
+    </div>
+    <div class="gc-body" id="gcBody">
+      <div class="gc-row">
+        <span class="gc-label">COLUNAS</span>
+        <input type="range" id="gcCols" min="1" max="20" value="20" oninput="applyGridSettings()">
+        <span class="gc-val" id="gcColsVal">20</span>
+      </div>
+      <div class="gc-row">
+        <span class="gc-label">LINHAS</span>
+        <input type="range" id="gcRows" min="1" max="30" value="5" oninput="applyGridSettings()">
+        <span class="gc-val" id="gcRowsVal">5</span>
+      </div>
+      <div class="gc-row">
+        <span class="gc-label">ESPAÇAMENTO</span>
+        <input type="range" id="gcGap" min="0" max="20" value="4" oninput="applyGridSettings()">
+        <span class="gc-val" id="gcGapVal">4px</span>
+      </div>
+      <div class="gc-row">
+        <span class="gc-label">ARREDONDAMENTO</span>
+        <input type="range" id="gcRadius" min="0" max="50" value="2" oninput="applyGridSettings()">
+        <span class="gc-val" id="gcRadiusVal">2px</span>
+      </div>
+      <div class="gc-row">
+        <span class="gc-label">TAMANHO MÍN. CÉLULA</span>
+        <input type="range" id="gcSize" min="0" max="80" value="0" oninput="applyGridSettings()">
+        <span class="gc-val" id="gcSizeVal">AUTO</span>
+      </div>
+      <div class="gc-row" style="margin-top:4px; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-calib btn-sm" onclick="applyGridSettings(); showToast('✓ CONFIGURAÇÃO APLICADA')">✓ APLICAR</button>
+        <button class="btn btn-reset btn-sm" onclick="resetGridSettings()">↺ PADRÃO</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GRID MAP -->
+  <div class="grid-section">
+    <div class="grid-header">
+      <span class="grid-title">MAPA DO GABARITO — 20×5</span>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot ok"></div>CORRETA</div>
+        <div class="legend-item"><div class="legend-dot suspect"></div>SUSPEITA</div>
+        <div class="legend-item"><div class="legend-dot empty"></div>VAZIO</div>
+      </div>
+    </div>
+    <div class="implant-grid" id="implantGrid"></div>
+  </div>
+
+</div>
+
+<canvas id="captureCanvas"></canvas>
+<div class="toast" id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════════════════
+const COLS  = 20;
+const ROWS  = 5;
+const TOTAL = COLS * ROWS;
+
+// ═══════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════
+let stream       = null;
+let sensitivity  = 45;
+let tolerance    = 25;
+let gridState    = new Array(TOTAL).fill(0);
+
+// Calibration
+let calibPoints  = [];
+let calibCorners = null;
+let calibMode    = false;
+
+// Reference piece profile
+let refProfile   = null;
+let learnMode    = false;
+
+// ── LIVE MODE ──
+let liveMode       = false;
+let liveTimer      = null;
+let ambientTimer   = null;
+let liveIntervalMs = 400;   // default 400ms
+let frameCount     = 0;
+let stabilityRequired = 3;  // frames to confirm a state change
+
+// Per-cell vote buffer: tracks last N results per cell for stability
+// voteBuffer[i] = array of last N raw states (0,1,2)
+let voteBuffer = [];
+// Confirmed stable state (what's actually shown)
+let stableState = new Array(TOTAL).fill(0);
+// How long each cell has held its current candidate
+let voteCount   = new Array(TOTAL).fill(0);
+let voteCandidate = new Array(TOTAL).fill(0);
+
+// Brightness history for stability meter
+let lastBrightnessSnapshots = [];
+
+const CORNER_LABELS = ['① SUP-ESQ','② SUP-DIR','③ INF-ESQ','④ INF-DIR'];
+const CORNER_COLORS = ['#3498db','#2ecc40','#e74c3c','#f5c518'];
+const INTERVAL_MAP  = [100,200,300,400,500,600,800,1000,1500,2000];
+
+// ═══════════════════════════════════════════════════════
+//  DOM
+// ═══════════════════════════════════════════════════════
+const videoEl       = document.getElementById('videoEl');
+const canvasOverlay = document.getElementById('canvasOverlay');
+const captureCanvas = document.getElementById('captureCanvas');
+const placeholder   = document.getElementById('placeholder');
+const btnCamera     = document.getElementById('btnCamera');
+const btnCapture    = document.getElementById('btnCapture');
+const btnCalib      = document.getElementById('btnCalib');
+const btnLearn      = document.getElementById('btnLearn');
+const btnLive       = document.getElementById('btnLive');
+// statusBadge replaced by camStatusBtn
+const liveIndicator = document.getElementById('liveIndicator');
+const frameCounter  = document.getElementById('frameCounter');
+
+// ═══════════════════════════════════════════════════════
+//  GRID
+// ═══════════════════════════════════════════════════════
+function buildGrid() {
+  const grid = document.getElementById('implantGrid');
+  grid.innerHTML = '';
+  for (let i = 0; i < TOTAL; i++) {
+    const r = Math.floor(i / COLS) + 1;
+    const c = (i % COLS) + 1;
+    const cell = document.createElement('div');
+    cell.className = 'cell empty-cell';
+    cell.id = 'cell_' + i;
+    cell.innerHTML = `<span class="cell-num">${r}.${c}</span>`;
+    cell.onclick = () => cycleCell(i);
+    grid.appendChild(cell);
+  }
+  // init vote buffers
+  voteBuffer    = Array.from({length: TOTAL}, () => []);
+  voteCandidate = new Array(TOTAL).fill(0);
+  voteCount     = new Array(TOTAL).fill(0);
+  stableState   = new Array(TOTAL).fill(0);
+}
+
+function cycleCell(i) {
+  gridState[i] = (gridState[i] + 1) % 3;
+  stableState[i] = gridState[i];
+  updateCellUI(i, false);
+  updateStats();
+}
+
+function updateCellUI(i, animated) {
+  const cell = document.getElementById('cell_' + i);
+  if (!cell) return;
+  const cols = getCOLS();
+  const r = Math.floor(i / cols) + 1;
+  const c = (i % cols) + 1;
+  const num = `<span class="cell-num">${r}.${c}</span>`;
+  const newClass = gridState[i] === 1 ? 'cell has-piece'
+                 : gridState[i] === 2 ? 'cell suspect-piece'
+                 : 'cell empty-cell';
+  if (cell.className !== newClass) {
+    cell.className = newClass;
+    if (animated) {
+      cell.classList.add('just-changed');
+      setTimeout(() => cell.classList.remove('just-changed'), 300);
+    }
+  }
+  cell.innerHTML = num;
+}
+
+function updateStats() {
+  const total   = getTOTAL();
+  const ok      = gridState.filter(v => v === 1).length;
+  const suspect = gridState.filter(v => v === 2).length;
+  const empty   = gridState.filter(v => v === 0).length;
+  document.getElementById('countFilled').textContent  = ok;
+  document.getElementById('countSuspect').textContent = suspect;
+  document.getElementById('countEmpty').textContent   = empty;
+  const filled = ok + suspect;
+  const pct    = Math.round((filled / total) * 100);
+  document.getElementById('progressPct').textContent  = pct + '%';
+  document.getElementById('progressBar').style.width  = pct + '%';
+
+  const banner     = document.getElementById('alertBanner');
+  const alertCells = document.getElementById('alertCells');
+  if (suspect > 0) {
+    banner.classList.add('visible');
+    if (!liveMode) setStatus('alert', 'MISTURA!');
+    const suspectPositions = [];
+    gridState.forEach((v, i) => {
+      if (v === 2) {
+        const cols = getCOLS();
+        const r = Math.floor(i / cols) + 1;
+        const c = (i % cols) + 1;
+        suspectPositions.push(`L${r}C${c}`);
+      }
+    });
+    alertCells.textContent = `POSIÇÕES SUSPEITAS: ${suspectPositions.join(' · ')}`;
+  } else {
+    banner.classList.remove('visible');
+    if (stream && !calibMode && !learnMode && !liveMode) setStatus('scanning', 'AO VIVO');
+  }
+}
+
+function updateSensitivity(val) {
+  sensitivity = parseInt(val);
+  document.getElementById('sensitivityVal').textContent = val;
+}
+
+function updateTolerance(val) {
+  tolerance = parseInt(val);
+  document.getElementById('toleranceVal').textContent = val + '%';
+}
+
+function updateStabilityFrames(val) {
+  stabilityRequired = parseInt(val);
+  document.getElementById('stabilityFramesVal').textContent = val;
+}
+
+function updateLiveInterval(val) {
+  const idx = parseInt(val) - 1;
+  liveIntervalMs = INTERVAL_MAP[idx] || 400;
+  document.getElementById('liveIntervalVal').textContent = liveIntervalMs + 'ms';
+  if (liveMode) {
+    clearInterval(liveTimer);
+    liveTimer = setInterval(liveFrame, liveIntervalMs);
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  CAMERA
+// ═══════════════════════════════════════════════════════
+async function toggleCamera() {
+  if (stream) { stopCamera(); return; }
+
+  // Verificar se API de câmera está disponível
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showCameraError('API de câmera não disponível.\nAbra via http:// ou https:// (não file://).');
+    return;
+  }
+
+  try {
+    setStatus('scanning', 'CONECTANDO...');
+
+    // Pedir permissão explicitamente antes
+    let permStatus = null;
+    try {
+      if (navigator.permissions) {
+        permStatus = await navigator.permissions.query({ name: 'camera' });
+      }
+    } catch(_) {}
+
+    // Tentar primeiro com câmera traseira, fallback para qualquer câmera
+    let s = null;
+    try {
+      s = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } }
+      });
+    } catch(e1) {
+      // Fallback: tentar qualquer câmera disponível
+      try {
+        s = await navigator.mediaDevices.getUserMedia({ video: true });
+      } catch(e2) {
+        throw e2;
+      }
+    }
+
+    stream = s;
+    videoEl.srcObject = stream;
+    videoEl.setAttribute('autoplay', '');
+    videoEl.setAttribute('playsinline', '');
+    videoEl.setAttribute('muted', '');
+    await videoEl.play();
+    placeholder.style.display = 'none';
+    document.getElementById('cameraSection').classList.add('active');
+    btnCamera.textContent = '■ PARAR';
+    btnCapture.disabled   = false;
+    btnCalib.disabled     = false;
+    btnLearn.disabled     = false;
+    btnLive.disabled      = false;
+    setStatus('scanning', 'AO VIVO');
+    updateCalibStatusBar();
+    updateRefStatusBar();
+    document.getElementById('gridControls').style.display = 'block';
+    document.getElementById('gcBody').style.display = 'none';
+
+    // Inicia detecção ambiente contínua (peças com bordas/pontos verdes em tempo real)
+    startAmbientScan();
+
+    // Esconder overlay de erro se estava visível
+    const errOverlay = document.getElementById('cameraErrorOverlay');
+    if (errOverlay) errOverlay.style.display = 'none';
+
+  } catch(e) {
+    setStatus('idle', 'STANDBY');
+    let msg = '';
+    if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
+      msg = '🔒 PERMISSÃO NEGADA\n\nClique no ícone de câmera/cadeado na barra de endereço do navegador e permita o acesso à câmera.\n\nDepois clique em CÂMERA novamente.';
+    } else if (e.name === 'NotFoundError' || e.name === 'DevicesNotFoundError') {
+      msg = '📷 CÂMERA NÃO ENCONTRADA\n\nNenhuma câmera detectada neste dispositivo.\nConecte uma câmera e tente novamente.';
+    } else if (e.name === 'NotReadableError' || e.name === 'TrackStartError') {
+      msg = '⚠️ CÂMERA EM USO\n\nA câmera está sendo usada por outro programa.\nFeche outros apps/abas que usam a câmera.';
+    } else if (e.name === 'OverconstrainedError') {
+      msg = '⚠️ RESOLUÇÃO NÃO SUPORTADA\n\nTentando com configuração padrão...';
+    } else if (location.protocol === 'file:') {
+      msg = '🚫 PROTOCOLO FILE:// BLOQUEADO\n\nPara usar a câmera, abra o arquivo via servidor local:\n\n1. Abra o terminal na pasta do arquivo\n2. Execute: python -m http.server 8080\n3. Acesse: http://localhost:8080/cq_vision_live.html';
+    } else {
+      msg = '❌ ERRO: ' + e.name + '\n' + e.message;
+    }
+    showCameraError(msg);
+  }
+}
+
+function showCameraError(msg) {
+  let overlay = document.getElementById('cameraErrorOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'cameraErrorOverlay';
+    overlay.style.cssText = `
+      position:absolute;inset:0;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;gap:14px;
+      background:rgba(0,0,0,0.88);z-index:10;padding:20px;text-align:center;
+    `;
+    document.getElementById('cameraSection').appendChild(overlay);
+  }
+  overlay.style.display = 'flex';
+  overlay.innerHTML = `
+    <div style="font-size:36px;">📷</div>
+    <div style="font-family:'Share Tech Mono',monospace;font-size:12px;color:#e74c3c;
+      letter-spacing:1px;line-height:1.8;white-space:pre-line;max-width:320px;">${msg}</div>
+    <button onclick="document.getElementById('cameraErrorOverlay').style.display='none';toggleCamera();"
+      style="margin-top:8px;padding:10px 24px;background:linear-gradient(135deg,#2ecc40,#1aab32);
+      border:none;border-radius:4px;color:#fff;font-family:'Share Tech Mono',monospace;
+      font-size:11px;letter-spacing:1px;cursor:pointer;">
+      ↺ TENTAR NOVAMENTE
+    </button>
+  `;
+  setStatus('idle', 'STANDBY');
+}
+
+function stopCamera() {
+  if (liveMode) stopLiveMode();
+  if (calibMode) cancelCalib();
+  if (learnMode) cancelLearn();
+  stopAmbientScan();
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  videoEl.srcObject = null;
+  placeholder.style.display = 'flex';
+  document.getElementById('cameraSection').classList.remove('active');
+  document.getElementById('cameraSection').classList.remove('live-mode');
+  btnCamera.textContent = '▶ CÂMERA';
+  btnCapture.disabled   = true;
+  btnCalib.disabled     = true;
+  btnLearn.disabled     = true;
+  btnLive.disabled      = true;
+  document.getElementById('calibStatus').classList.remove('visible');
+  document.getElementById('refStatus').classList.remove('visible');
+  document.getElementById('gridControls').style.display = 'none';
+  setStatus('idle', 'STANDBY');
+}
+
+// ═══════════════════════════════════════════════════════
+//  LIVE MODE
+// ═══════════════════════════════════════════════════════
+function toggleLiveMode() {
+  if (liveMode) stopLiveMode();
+  else startLiveMode();
+}
+
+function startLiveMode() {
+  if (!stream || calibMode || learnMode) return;
+  liveMode   = true;
+  frameCount = 0;
+  lastBrightnessSnapshots = [];
+
+  // Reset vote buffers
+  voteBuffer    = Array.from({length: getTOTAL()}, () => []);
+  voteCandidate = new Array(getTOTAL()).fill(-1);
+  voteCount     = new Array(getTOTAL()).fill(0);
+
+  btnLive.textContent = '⬡ LIVE ON';
+  btnLive.classList.add('active');
+  btnCapture.disabled = true;
+  btnCalib.disabled   = true;
+  btnLearn.disabled   = true;
+
+  document.getElementById('liveBar').classList.add('visible');
+  document.getElementById('stabilitySettingRow').classList.add('visible');
+  document.getElementById('cameraSection').classList.add('live-mode');
+  liveIndicator.classList.add('visible');
+  frameCounter.classList.add('visible');
+
+  setStatus('live', '● LIVE');
+  showToast('⬡ MODO LIVE INICIADO');
+
+  // Sync interval display
+  const sliderVal = parseInt(document.getElementById('liveInterval').value);
+  updateLiveInterval(sliderVal);
+
+  liveTimer = setInterval(liveFrame, liveIntervalMs);
+}
+
+function stopLiveMode() {
+  liveMode = false;
+  clearInterval(liveTimer);
+  liveTimer = null;
+
+  btnLive.textContent = '⬡ LIVE';
+  btnLive.classList.remove('active');
+  btnCapture.disabled = false;
+  btnCalib.disabled   = false;
+  btnLearn.disabled   = false;
+
+  document.getElementById('liveBar').classList.remove('visible');
+  document.getElementById('stabilitySettingRow').classList.remove('visible');
+  document.getElementById('cameraSection').classList.remove('live-mode');
+  liveIndicator.classList.remove('visible');
+  frameCounter.classList.remove('visible');
+
+  const suspect = gridState.filter(v=>v===2).length;
+  if (suspect > 0) setStatus('alert', 'MISTURA!');
+  else setStatus('scanning', 'AO VIVO');
+
+  showToast('■ MODO LIVE PARADO');
+}
+
+// ═══════════════════════════════════════════════════════
+//  AMBIENT SCAN — detecção contínua leve enquanto a câmera está ligada
+// ═══════════════════════════════════════════════════════
+function startAmbientScan() {
+  stopAmbientScan();
+  ambientTimer = setInterval(ambientFrame, 250); // ~4fps
+}
+function stopAmbientScan() {
+  if (ambientTimer) { clearInterval(ambientTimer); ambientTimer = null; }
+}
+function ambientFrame() {
+  if (!stream) return;
+  // pular se outros modos ativos (eles já desenham o overlay)
+  if (liveMode || calibMode || learnMode) return;
+  const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+  if (!vw || !vh) return;
+
+  captureCanvas.width = vw; captureCanvas.height = vh;
+  const ctx = captureCanvas.getContext('2d');
+  ctx.drawImage(videoEl, 0, 0, vw, vh);
+  const imageData = ctx.getImageData(0, 0, vw, vh);
+
+  const total = getTOTAL();
+  const cols  = getCOLS();
+  const rows  = getROWS();
+
+  const cellShine = [];
+  const cellProfiles = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const pixels = sampleCellPixels(imageData, vw, vh, row, col);
+      const s = computeShineScore(pixels);
+      cellShine.push(s.shine);
+      if (refProfile) cellProfiles.push(extractCellProfile(imageData, vw, vh, row, col));
+      else cellProfiles.push(null);
+    }
+  }
+  const shineThreshold = computeShineThreshold(cellShine, sensitivity);
+  const toleranceFrac = tolerance / 100;
+  let changed = false;
+  for (let i = 0; i < total; i++) {
+    let rawState;
+    if (cellShine[i] < shineThreshold) rawState = 0;
+    else if (refProfile && cellProfiles[i]) {
+      const dev = profileDeviation(cellProfiles[i]);
+      rawState = dev > toleranceFrac ? 2 : 1;
+    } else rawState = 1;
+    if (gridState[i] !== rawState) {
+      gridState[i] = rawState;
+      stableState[i] = rawState;
+      updateCellUI(i, true);
+      changed = true;
+    }
+  }
+  if (changed) updateStats();
+
+  if (calibCorners && calibCorners.length === 4) drawCalibAnalysisOverlay();
+  else drawAutoAnalysisOverlay(vw, vh,
+    Math.floor(vw*0.08), Math.floor(vh*0.08),
+    vw - Math.floor(vw*0.08)*2,
+    vh - Math.floor(vh*0.08)*2);
+}
+
+
+
+function liveFrame() {
+  if (!stream || !liveMode) return;
+
+  frameCount++;
+  frameCounter.textContent = `FRAME #${frameCount}`;
+
+  const vw = videoEl.videoWidth;
+  const vh = videoEl.videoHeight;
+  if (!vw || !vh) return;
+
+  captureCanvas.width  = vw;
+  captureCanvas.height = vh;
+  const ctx = captureCanvas.getContext('2d');
+  ctx.drawImage(videoEl, 0, 0, vw, vh);
+  const imageData = ctx.getImageData(0, 0, vw, vh);
+
+  const total = getTOTAL();
+  const cols  = getCOLS();
+  const rows  = getROWS();
+
+  // ── Compute raw state for every cell ──
+  const cellShine    = [];
+  const cellBrightness = [];
+  const cellProfiles   = [];
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const pixels = sampleCellPixels(imageData, vw, vh, row, col);
+      const s = computeShineScore(pixels);
+      cellShine.push(s.shine);
+      cellBrightness.push(s.mean);
+      if (refProfile) cellProfiles.push(extractCellProfile(imageData, vw, vh, row, col));
+      else cellProfiles.push(null);
+    }
+  }
+
+  const shineThreshold = computeShineThreshold(cellShine, sensitivity);
+  const toleranceFrac = tolerance / 100;
+
+  // Stability metric
+  let stabilityScore = 100;
+  if (lastBrightnessSnapshots.length > 0) {
+    const prev = lastBrightnessSnapshots[lastBrightnessSnapshots.length - 1];
+    let diff = 0;
+    for (let i = 0; i < Math.min(prev.length, cellBrightness.length); i++) {
+      diff += Math.abs(prev[i] - cellBrightness[i]);
+    }
+    const avgDiff = diff / cellBrightness.length;
+    stabilityScore = Math.max(0, Math.min(100, 100 - avgDiff * 2));
+  }
+  lastBrightnessSnapshots.push([...cellBrightness]);
+  if (lastBrightnessSnapshots.length > 5) lastBrightnessSnapshots.shift();
+
+  document.getElementById('stabilityBarFill').style.width = stabilityScore + '%';
+  document.getElementById('stabilityValDisplay').textContent = Math.round(stabilityScore) + '%';
+
+  let changed = false;
+
+  for (let i = 0; i < total; i++) {
+    let rawState;
+    if (cellShine[i] < shineThreshold) {
+      rawState = 0;
+    } else if (refProfile && cellProfiles[i]) {
+      const dev = profileDeviation(cellProfiles[i]);
+      rawState = dev > toleranceFrac ? 2 : 1;
+    } else {
+      rawState = 1;
+    }
+
+    if (rawState === voteCandidate[i]) {
+      voteCount[i]++;
+    } else {
+      voteCandidate[i] = rawState;
+      voteCount[i] = 1;
+    }
+
+    if (voteCount[i] >= stabilityRequired && stableState[i] !== rawState) {
+      stableState[i] = rawState;
+      gridState[i]   = rawState;
+      updateCellUI(i, true);
+      changed = true;
+    }
+  }
+
+  if (changed) updateStats();
+
+  // Draw live overlay
+  if (calibCorners && calibCorners.length === 4) drawCalibAnalysisOverlay();
+  else drawAutoAnalysisOverlay(vw, vh,
+    Math.floor(vw*0.08), Math.floor(vh*0.08),
+    vw - Math.floor(vw*0.08)*2,
+    vh - Math.floor(vh*0.08)*2
+  );
+
+  // Update live bar subtitle
+  const ok      = gridState.filter(v=>v===1).length;
+  const suspect = gridState.filter(v=>v===2).length;
+  const empty   = gridState.filter(v=>v===0).length;
+  const stab    = Math.round(stabilityScore);
+  document.getElementById('liveBarSub').textContent =
+    `Frame #${frameCount} · OK:${ok} · ⚠:${suspect} · Vazio:${empty} · Estab:${stab}%`;
+
+  // Status
+  if (suspect > 0) setStatus('alert', `⚠ ${suspect} MISTURA`);
+  else setStatus('live', '● LIVE');
+}
+
+// ═══════════════════════════════════════════════════════
+//  CALIBRATION
+// ═══════════════════════════════════════════════════════
+function startCalib() {
+  if (!stream || liveMode) return;
+  calibMode   = true;
+  calibPoints = [];
+  canvasOverlay.classList.add('calib-active');
+  document.getElementById('calibBar').classList.add('visible');
+  document.getElementById('calibStatus').classList.remove('visible');
+  document.getElementById('refStatus').classList.remove('visible');
+  setStatus('calib', 'CALIBRANDO');
+  updateCalibStepUI();
+  resizeOverlay();
+  drawCalibOverlay();
+  canvasOverlay.addEventListener('pointerdown', onCalibTouch);
+}
+
+function onCalibTouch(e) {
+  if (!calibMode) return;
+  e.preventDefault();
+  const rect = canvasOverlay.getBoundingClientRect();
+  calibPoints.push({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+  updateCalibStepUI();
+  drawCalibOverlay();
+  if (calibPoints.length === 4) setTimeout(confirmCalib, 350);
+}
+
+function confirmCalib() {
+  calibCorners = [...calibPoints];
+  exitCalibMode();
+  updateCalibStatusBar();
+  updateRefStatusBar();
+  showToast('✓ CALIBRAÇÃO SALVA');
+  setStatus('scanning', 'AO VIVO');
+  drawConfirmedCalibOverlay();
+}
+
+function cancelCalib() {
+  exitCalibMode();
+  updateCalibStatusBar();
+  updateRefStatusBar();
+  setStatus('scanning', 'AO VIVO');
+  showToast('CALIBRAÇÃO CANCELADA');
+  redrawOverlay();
+}
+
+function exitCalibMode() {
+  calibMode   = false;
+  calibPoints = [];
+  canvasOverlay.classList.remove('calib-active');
+  canvasOverlay.removeEventListener('pointerdown', onCalibTouch);
+  document.getElementById('calibBar').classList.remove('visible');
+}
+
+function undoCalibPoint() {
+  if (calibPoints.length > 0) { calibPoints.pop(); updateCalibStepUI(); drawCalibOverlay(); }
+}
+
+function clearCalib() {
+  calibCorners = null;
+  updateCalibStatusBar();
+  redrawOverlay();
+  showToast('CALIBRAÇÃO REMOVIDA');
+}
+
+function updateCalibStepUI() {
+  for (let i = 0; i < 4; i++) {
+    const el = document.getElementById('cs' + i);
+    if (i < calibPoints.length) {
+      el.className = 'calib-step done';
+      el.textContent = '✓ ' + CORNER_LABELS[i].slice(2);
+    } else if (i === calibPoints.length) {
+      el.className = 'calib-step active';
+      el.textContent = CORNER_LABELS[i] + ' ← TOQUE';
+    } else {
+      el.className = 'calib-step';
+      el.textContent = CORNER_LABELS[i];
+    }
+  }
+}
+
+function updateCalibStatusBar() {
+  if (!stream) { document.getElementById('calibStatus').classList.remove('visible'); return; }
+  document.getElementById('calibStatus').classList.add('visible');
+  const dot  = document.getElementById('calibDot');
+  const text = document.getElementById('calibStatusText');
+  if (calibCorners && calibCorners.length === 4) {
+    dot.className  = 'status-dot green';
+    text.className = 'status-bar-text green';
+    text.textContent = '✓ CALIBRAÇÃO ATIVA — GABARITO MAPEADO';
+  } else {
+    dot.className  = 'status-dot';
+    text.className = 'status-bar-text';
+    text.textContent = 'SEM CALIBRAÇÃO — ÁREA AUTOMÁTICA';
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  REFERENCE LEARNING
+// ═══════════════════════════════════════════════════════
+function startLearn() {
+  if (!stream || liveMode) return;
+  learnMode = true;
+  canvasOverlay.classList.add('learn-active');
+  document.getElementById('learnBar').classList.add('visible');
+  document.getElementById('calibStatus').classList.remove('visible');
+  document.getElementById('refStatus').classList.remove('visible');
+  setStatus('learn', 'APRENDENDO');
+  resizeOverlay();
+  drawLearnOverlay();
+  canvasOverlay.addEventListener('pointerdown', onLearnTouch);
+}
+
+function onLearnTouch(e) {
+  if (!learnMode) return;
+  e.preventDefault();
+  const rect = canvasOverlay.getBoundingClientRect();
+  const touchX = e.clientX - rect.left;
+  const touchY = e.clientY - rect.top;
+  const cellInfo = getCellAtDisplayPoint(touchX, touchY);
+  if (!cellInfo) { showToast('TOQUE DENTRO DO GABARITO'); return; }
+  const vw = videoEl.videoWidth;
+  const vh = videoEl.videoHeight;
+  captureCanvas.width  = vw;
+  captureCanvas.height = vh;
+  const ctx = captureCanvas.getContext('2d');
+  ctx.drawImage(videoEl, 0, 0, vw, vh);
+  const imageData = ctx.getImageData(0, 0, vw, vh);
+  refProfile = extractCellProfile(imageData, vw, vh, cellInfo.row, cellInfo.col);
+  exitLearnMode();
+  updateRefStatusBar();
+  showToast(`✓ REFERÊNCIA APRENDIDA — CÉLULA L${cellInfo.row+1}C${cellInfo.col+1}`);
+  setStatus('scanning', 'AO VIVO');
+  redrawOverlay();
+}
+
+function exitLearnMode() {
+  learnMode = false;
+  canvasOverlay.classList.remove('learn-active');
+  canvasOverlay.removeEventListener('pointerdown', onLearnTouch);
+  document.getElementById('learnBar').classList.remove('visible');
+  updateCalibStatusBar();
+  updateRefStatusBar();
+}
+
+function cancelLearn() {
+  exitLearnMode();
+  setStatus('scanning', 'AO VIVO');
+  showToast('APRENDIZADO CANCELADO');
+  redrawOverlay();
+}
+
+function clearReference() {
+  refProfile = null;
+  updateRefStatusBar();
+  document.getElementById('toleranceRow').style.display = 'none';
+  showToast('REFERÊNCIA REMOVIDA');
+  const total = getTOTAL();
+  gridState = gridState.map(v => v === 2 ? 1 : v);
+  for (let i = 0; i < total; i++) updateCellUI(i, false);
+  updateStats();
+}
+
+function updateRefStatusBar() {
+  if (!stream) { document.getElementById('refStatus').classList.remove('visible'); return; }
+  document.getElementById('refStatus').classList.add('visible');
+  const dot  = document.getElementById('refDot');
+  const text = document.getElementById('refStatusText');
+  const trow = document.getElementById('toleranceRow');
+  if (refProfile) {
+    dot.className  = 'status-dot yellow';
+    text.className = 'status-bar-text yellow';
+    text.textContent = `✦ REFERÊNCIA ATIVA — BRILHO ${Math.round(refProfile.brightness)} · ÁREA ${Math.round(refProfile.brightRatio*100)}%`;
+    trow.style.display = 'flex';
+  } else {
+    dot.className  = 'status-dot';
+    text.className = 'status-bar-text';
+    text.textContent = 'SEM REFERÊNCIA — DETECÇÃO DE MISTURA DESATIVADA';
+    trow.style.display = 'none';
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  PROFILE EXTRACTION
+// ═══════════════════════════════════════════════════════
+function extractCellProfile(imageData, vw, vh, row, col) {
+  const pixels = sampleCellPixels(imageData, vw, vh, row, col);
+  if (!pixels.length) return null;
+  const mean        = pixels.reduce((a, b) => a + b, 0) / pixels.length;
+  const bright      = pixels.filter(p => p > mean * 0.7);
+  const brightRatio = bright.length / pixels.length;
+  const brightMean  = bright.length ? bright.reduce((a,b)=>a+b,0)/bright.length : mean;
+  const variance    = pixels.reduce((s,p)=>s+(p-mean)**2,0)/pixels.length;
+  const stdDev      = Math.sqrt(variance);
+  return { brightness: brightMean, brightRatio, stdDev, mean };
+}
+
+function profileDeviation(profile) {
+  if (!refProfile || !profile) return 0;
+  const dBrightness  = Math.abs(profile.brightness  - refProfile.brightness)  / (refProfile.brightness  + 1);
+  const dBrightRatio = Math.abs(profile.brightRatio - refProfile.brightRatio) / (refProfile.brightRatio + 0.01);
+  const dStdDev      = Math.abs(profile.stdDev      - refProfile.stdDev)      / (refProfile.stdDev      + 1);
+  return (dBrightRatio * 0.50 + dBrightness * 0.35 + dStdDev * 0.15);
+}
+
+// ═══════════════════════════════════════════════════════
+//  PIXEL SAMPLING
+// ═══════════════════════════════════════════════════════
+
+// "Shine score": peças metálicas geram reflexos quase brancos e alto contraste,
+// células vazias (verde uniforme) têm pouco brilho extremo e baixa variância.
+function computeShineScore(pixels) {
+  if (!pixels.length) return { shine: 0, mean: 0 };
+  let sum = 0, max = 0, brightHi = 0, brightMid = 0;
+  for (let i = 0; i < pixels.length; i++) {
+    const p = pixels[i];
+    sum += p;
+    if (p > max) max = p;
+    if (p >= 200) brightHi++;
+    if (p >= 160) brightMid++;
+  }
+  const mean = sum / pixels.length;
+  let varSum = 0;
+  for (let i = 0; i < pixels.length; i++) {
+    const d = pixels[i] - mean;
+    varSum += d * d;
+  }
+  const stdDev = Math.sqrt(varSum / pixels.length);
+  const hiRatio  = brightHi  / pixels.length; // pixels quase brancos
+  const midRatio = brightMid / pixels.length; // pixels claros
+  // Peso alto em reflexos saturados (assinatura do metal polido) + contraste.
+  const shine = hiRatio * 220 + midRatio * 60 + stdDev * 1.2 + Math.max(0, max - 180) * 0.4;
+  return { shine, mean, stdDev, hiRatio, midRatio, max };
+}
+
+// Threshold adaptativo baseado na distribuição dos shine scores do frame.
+function computeShineThreshold(scores, sens) {
+  const sorted = [...scores].sort((a,b)=>a-b);
+  const p20 = sorted[Math.floor(sorted.length * 0.20)] || 0;
+  const p80 = sorted[Math.floor(sorted.length * 0.80)] || 0;
+  // sens=50 → ponto médio entre p20 e p80. Maior sens → threshold mais baixo (mais permissivo).
+  const t = (1 - sens/100);
+  const adaptive = p20 + (p80 - p20) * (0.25 + t * 0.45);
+  // Piso absoluto para evitar falso positivo quando bandeja está totalmente vazia.
+  return Math.max(adaptive, 12);
+}
+
+function sampleCellPixels(imageData, vw, vh, row, col) {
+  const data   = imageData.data;
+  const pixels = [];
+  const cols   = getCOLS();
+  const rows   = getROWS();
+
+  if (calibCorners && calibCorners.length === 4) {
+    const samples = 6;
+    for (let si = 0; si <= samples; si++) {
+      for (let sj = 0; sj <= samples; sj++) {
+        const u  = (col + 0.1 + (sj / samples) * 0.80) / cols;
+        const v  = (row + 0.1 + (si / samples) * 0.80) / rows;
+        const dp = calibToDisplay(u, v);
+        if (!dp) continue;
+        const vp = displayToVideo(dp.x, dp.y);
+        const px = Math.round(vp.x);
+        const py = Math.round(vp.y);
+        if (px < 0 || py < 0 || px >= vw || py >= vh) continue;
+        const idx = (py * vw + px) * 4;
+        pixels.push(0.299*data[idx] + 0.587*data[idx+1] + 0.114*data[idx+2]);
+      }
+    }
+  } else {
+    const mX    = Math.floor(vw * 0.08);
+    const mY    = Math.floor(vh * 0.08);
+    const cellW = (vw - mX*2) / cols;
+    const cellH = (vh - mY*2) / rows;
+    const x0 = Math.floor(mX + col * cellW + cellW * 0.1);
+    const y0 = Math.floor(mY + row * cellH + cellH * 0.1);
+    const x1 = Math.floor(mX + col * cellW + cellW * 0.9);
+    const y1 = Math.floor(mY + row * cellH + cellH * 0.9);
+    const step = liveMode ? 4 : 2; // faster sampling in live mode
+    for (let y = y0; y < y1; y += step) {
+      for (let x = x0; x < x1; x += step) {
+        const idx = (y * vw + x) * 4;
+        pixels.push(0.299*data[idx] + 0.587*data[idx+1] + 0.114*data[idx+2]);
+      }
+    }
+  }
+  return pixels;
+}
+
+function getCellAtDisplayPoint(dx, dy) {
+  const cols = getCOLS();
+  const rows = getROWS();
+  if (calibCorners && calibCorners.length === 4) {
+    let bestCell = null, bestDist = Infinity;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const center = calibToDisplay((col + 0.5) / cols, (row + 0.5) / rows);
+        if (!center) continue;
+        const dist = (center.x - dx)**2 + (center.y - dy)**2;
+        if (dist < bestDist) { bestDist = dist; bestCell = { row, col }; }
+      }
+    }
+    return bestCell;
+  } else {
+    const mX    = Math.floor(canvasOverlay.offsetWidth  * 0.08);
+    const mY    = Math.floor(canvasOverlay.offsetHeight * 0.08);
+    const cellW = (canvasOverlay.offsetWidth  - mX*2) / cols;
+    const cellH = (canvasOverlay.offsetHeight - mY*2) / rows;
+    const col   = Math.floor((dx - mX) / cellW);
+    const row   = Math.floor((dy - mY) / cellH);
+    if (col < 0 || col >= cols || row < 0 || row >= rows) return null;
+    return { row, col };
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  CAPTURE & ANALYZE (manual)
+// ═══════════════════════════════════════════════════════
+function captureAndAnalyze() {
+  if (!stream || liveMode) return;
+  setStatus('scanning', 'ANALISANDO...');
+  btnCapture.disabled = true;
+
+  const vw = videoEl.videoWidth;
+  const vh = videoEl.videoHeight;
+  captureCanvas.width  = vw;
+  captureCanvas.height = vh;
+  const ctx = captureCanvas.getContext('2d');
+  ctx.drawImage(videoEl, 0, 0, vw, vh);
+  const imageData = ctx.getImageData(0, 0, vw, vh);
+
+  const cols = getCOLS();
+  const rows = getROWS();
+  const total = getTOTAL();
+
+  const cellShine    = [];
+  const cellBrightness = [];
+  const cellProfiles   = [];
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const pixels = sampleCellPixels(imageData, vw, vh, row, col);
+      const s = computeShineScore(pixels);
+      cellShine.push(s.shine);
+      cellBrightness.push(s.mean);
+      if (refProfile) cellProfiles.push(extractCellProfile(imageData, vw, vh, row, col));
+      else cellProfiles.push(null);
+    }
+  }
+
+  const shineThreshold = computeShineThreshold(cellShine, sensitivity);
+  const toleranceFrac = tolerance / 100;
+
+  for (let i = 0; i < total; i++) {
+    if (cellShine[i] < shineThreshold) {
+      gridState[i] = 0;
+    } else if (refProfile && cellProfiles[i]) {
+      const dev = profileDeviation(cellProfiles[i]);
+      gridState[i] = dev > toleranceFrac ? 2 : 1;
+    } else {
+      gridState[i] = 1;
+    }
+    stableState[i] = gridState[i];
+    updateCellUI(i, false);
+  }
+
+  updateStats();
+
+  if (calibCorners && calibCorners.length === 4) drawCalibAnalysisOverlay();
+  else drawAutoAnalysisOverlay(vw, vh,
+    Math.floor(vw*0.08), Math.floor(vh*0.08),
+    vw - Math.floor(vw*0.08)*2,
+    vh - Math.floor(vh*0.08)*2
+  );
+
+  const suspect = gridState.filter(v=>v===2).length;
+  setTimeout(() => {
+    btnCapture.disabled = false;
+    if (suspect > 0) {
+      setStatus('alert', 'MISTURA!');
+      showToastWarn(`⚠ ${suspect} PEÇA${suspect>1?'S':''} SUSPEITA${suspect>1?'S':''} DETECTADA${suspect>1?'S':''}`);
+    } else {
+      setStatus('done', 'CONCLUÍDO');
+      const ok = gridState.filter(v=>v===1).length;
+      showToast(`✓ ${ok} PEÇAS OK`);
+      setTimeout(() => { if(stream && !liveMode) setStatus('scanning','AO VIVO'); }, 3000);
+    }
+  }, 400);
+}
+
+// ═══════════════════════════════════════════════════════
+//  OVERLAY DRAWING
+// ═══════════════════════════════════════════════════════
+function resizeOverlay() {
+  canvasOverlay.width  = canvasOverlay.offsetWidth;
+  canvasOverlay.height = canvasOverlay.offsetHeight;
+}
+
+function calibToDisplay(u, v) {
+  if (!calibCorners) return null;
+  const [tl,tr,bl,br] = calibCorners;
+  return {
+    x: (1-u)*(1-v)*tl.x + u*(1-v)*tr.x + (1-u)*v*bl.x + u*v*br.x,
+    y: (1-u)*(1-v)*tl.y + u*(1-v)*tr.y + (1-u)*v*bl.y + u*v*br.y
+  };
+}
+
+function displayToVideo(dx, dy) {
+  return {
+    x: dx * (videoEl.videoWidth  / canvasOverlay.offsetWidth),
+    y: dy * (videoEl.videoHeight / canvasOverlay.offsetHeight)
+  };
+}
+
+function drawLearnOverlay() {
+  resizeOverlay();
+  const ctx = canvasOverlay.getContext('2d');
+  ctx.clearRect(0,0,canvasOverlay.width,canvasOverlay.height);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(0,0,canvasOverlay.width,canvasOverlay.height);
+  ctx.fillStyle = '#f5c518';
+  ctx.font = 'bold 14px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('TOQUE EM UMA CÉLULA COM A PEÇA CORRETA', canvasOverlay.width/2, canvasOverlay.height - 20);
+  ctx.textAlign = 'left';
+  if (calibCorners) drawConfirmedCalibOverlay();
+}
+
+function drawCalibOverlay() {
+  resizeOverlay();
+  const ctx = canvasOverlay.getContext('2d');
+  ctx.clearRect(0,0,canvasOverlay.width,canvasOverlay.height);
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
+  ctx.fillRect(0,0,canvasOverlay.width,canvasOverlay.height);
+  if (calibPoints.length >= 2) {
+    const pairs = [[0,1],[2,3],[0,2],[1,3]];
+    ctx.setLineDash([6,4]); ctx.strokeStyle='rgba(255,255,255,0.28)'; ctx.lineWidth=1;
+    pairs.forEach(([a,b]) => {
+      if (calibPoints[a] && calibPoints[b]) {
+        ctx.beginPath(); ctx.moveTo(calibPoints[a].x,calibPoints[a].y); ctx.lineTo(calibPoints[b].x,calibPoints[b].y); ctx.stroke();
+      }
+    });
+    ctx.setLineDash([]);
+  }
+  calibPoints.forEach((pt,i)=>{
+    ctx.strokeStyle=CORNER_COLORS[i]; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(pt.x-20,pt.y); ctx.lineTo(pt.x+20,pt.y); ctx.moveTo(pt.x,pt.y-20); ctx.lineTo(pt.x,pt.y+20); ctx.stroke();
+    ctx.beginPath(); ctx.arc(pt.x,pt.y,11,0,Math.PI*2);
+    ctx.strokeStyle=CORNER_COLORS[i]; ctx.lineWidth=2; ctx.stroke();
+    ctx.fillStyle=CORNER_COLORS[i]+'44'; ctx.fill();
+    ctx.fillStyle='#fff'; ctx.font='bold 11px monospace';
+    ctx.fillText(CORNER_LABELS[i], pt.x+15, pt.y-10);
+  });
+  if (calibPoints.length < 4) {
+    const next = calibPoints.length;
+    ctx.fillStyle=CORNER_COLORS[next]; ctx.font='bold 13px monospace';
+    ctx.textAlign='center';
+    ctx.fillText('TOQUE NO CANTO '+CORNER_LABELS[next], canvasOverlay.width/2, canvasOverlay.height-18);
+    ctx.textAlign='left';
+  }
+}
+
+function drawConfirmedCalibOverlay() {
+  if (!calibCorners || calibCorners.length!==4) return;
+  const ctx = canvasOverlay.getContext('2d');
+  const [tl,tr,bl,br] = calibCorners;
+  ctx.beginPath(); ctx.moveTo(tl.x,tl.y); ctx.lineTo(tr.x,tr.y); ctx.lineTo(br.x,br.y); ctx.lineTo(bl.x,bl.y); ctx.closePath();
+  ctx.strokeStyle='rgba(46,204,64,0.85)'; ctx.lineWidth=2; ctx.stroke();
+  ctx.fillStyle='rgba(46,204,64,0.04)'; ctx.fill();
+  calibCorners.forEach((pt,i)=>{
+    ctx.beginPath(); ctx.arc(pt.x,pt.y,7,0,Math.PI*2);
+    ctx.fillStyle=CORNER_COLORS[i]; ctx.fill();
+    ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.stroke();
+  });
+}
+
+function redrawOverlay() {
+  resizeOverlay();
+  const ctx = canvasOverlay.getContext('2d');
+  ctx.clearRect(0,0,canvasOverlay.width,canvasOverlay.height);
+  if (calibCorners) drawConfirmedCalibOverlay();
+}
+
+function drawCalibAnalysisOverlay() {
+  if (!liveMode) resizeOverlay();
+  const ctx = canvasOverlay.getContext('2d');
+  ctx.clearRect(0,0,canvasOverlay.width,canvasOverlay.height);
+  const cols = getCOLS();
+  const rows = getROWS();
+  const total = cols * rows;
+  for (let i = 0; i < total; i++) {
+    const row = Math.floor(i/cols), col = i%cols;
+    const pts = [
+      calibToDisplay((col+0.08)/cols,(row+0.08)/rows),
+      calibToDisplay((col+0.92)/cols,(row+0.08)/rows),
+      calibToDisplay((col+0.92)/cols,(row+0.92)/rows),
+      calibToDisplay((col+0.08)/cols,(row+0.92)/rows),
+    ];
+    if (!pts[0]) continue;
+    ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y); pts.slice(1).forEach(p=>ctx.lineTo(p.x,p.y)); ctx.closePath();
+    if (gridState[i]===1) {
+      ctx.fillStyle='rgba(57,255,20,0.18)'; ctx.strokeStyle='rgba(57,255,20,0.9)';
+    } else if (gridState[i]===2) {
+      ctx.fillStyle='rgba(230,126,34,0.22)'; ctx.strokeStyle='rgba(230,126,34,1)';
+    } else {
+      ctx.fillStyle='rgba(231,76,60,0.07)'; ctx.strokeStyle='rgba(231,76,60,0.5)';
+    }
+    ctx.lineWidth=gridState[i]===2?2:(gridState[i]===1?2:1); ctx.fill(); ctx.stroke();
+    if (gridState[i]===1) {
+      const center = calibToDisplay((col+0.5)/cols,(row+0.5)/rows);
+      if (center) {
+        const cellW = Math.hypot(pts[1].x-pts[0].x, pts[1].y-pts[0].y);
+        const cellH = Math.hypot(pts[3].x-pts[0].x, pts[3].y-pts[0].y);
+        const r = Math.max(3, Math.min(cellW, cellH) * 0.22);
+        ctx.beginPath(); ctx.arc(center.x, center.y, r, 0, Math.PI*2);
+        ctx.fillStyle='rgba(57,255,20,0.95)';
+        ctx.shadowColor='#39ff14'; ctx.shadowBlur=8;
+        ctx.fill();
+        ctx.shadowBlur=0;
+      }
+    }
+    if (gridState[i]===2) {
+      const center = calibToDisplay((col+0.5)/cols,(row+0.5)/rows);
+      if (center) {
+        ctx.fillStyle='rgba(230,126,34,0.9)'; ctx.font='bold 14px monospace';
+        ctx.textAlign='center'; ctx.textBaseline='middle';
+        ctx.fillText('⚠',center.x,center.y);
+        ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+      }
+    }
+  }
+  drawConfirmedCalibOverlay();
+}
+
+function drawAutoAnalysisOverlay(vw, vh, mX, mY, aW, aH) {
+  if (!liveMode) resizeOverlay();
+  const ctx   = canvasOverlay.getContext('2d');
+  ctx.clearRect(0,0,canvasOverlay.width,canvasOverlay.height);
+  const cols  = getCOLS();
+  const rows  = getROWS();
+  const total = cols * rows;
+  const scaleX = canvasOverlay.width/vw, scaleY = canvasOverlay.height/vh;
+  const cellW  = aW/cols, cellH = aH/rows;
+  for (let i = 0; i < total; i++) {
+    const row=Math.floor(i/cols), col=i%cols;
+    const rx=(mX+col*cellW)*scaleX, ry=(mY+row*cellH)*scaleY;
+    const rw=cellW*scaleX, rh=cellH*scaleY;
+    if (gridState[i]===1) {
+      ctx.fillStyle='rgba(57,255,20,0.15)'; ctx.strokeStyle='rgba(57,255,20,1)'; ctx.lineWidth=2;
+    } else if (gridState[i]===2) {
+      ctx.fillStyle='rgba(230,126,34,0.2)'; ctx.strokeStyle='rgba(230,126,34,1)'; ctx.lineWidth=2;
+    } else {
+      ctx.fillStyle='rgba(231,76,60,0.04)'; ctx.strokeStyle='rgba(231,76,60,0.35)'; ctx.lineWidth=1;
+    }
+    ctx.fillRect(rx+2,ry+2,rw-4,rh-4); ctx.strokeRect(rx+2,ry+2,rw-4,rh-4);
+    if (gridState[i]===1) {
+      // green dot in center to mark detected piece
+      const cx = rx + rw/2, cy = ry + rh/2;
+      const r  = Math.max(3, Math.min(rw, rh) * 0.22);
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(57,255,20,0.95)';
+      ctx.shadowColor = '#39ff14'; ctx.shadowBlur = 8;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    if (gridState[i]===2) {
+      ctx.fillStyle='rgba(230,126,34,0.95)'; ctx.font='bold 14px monospace';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText('⚠',rx+rw/2,ry+rh/2);
+      ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  RESET
+// ═══════════════════════════════════════════════════════
+function resetAll() {
+  if (liveMode) stopLiveMode();
+  const total = getTOTAL();
+  gridState   = new Array(total).fill(0);
+  stableState = new Array(total).fill(0);
+  voteBuffer  = Array.from({length: total}, () => []);
+  voteCandidate = new Array(total).fill(0);
+  voteCount   = new Array(total).fill(0);
+  for (let i=0;i<total;i++) updateCellUI(i, false);
+  updateStats();
+  document.getElementById('alertBanner').classList.remove('visible');
+  redrawOverlay();
+  setStatus(stream?'scanning':'idle', stream?'AO VIVO':'STANDBY');
+  showToast('GABARITO RESETADO');
+}
+
+// ═══════════════════════════════════════════════════════
+//  UTILS
+// ═══════════════════════════════════════════════════════
+function setStatus(type, text) {
+  // legacy badge still exists in JS refs but is hidden — update new button instead
+  const btn  = document.getElementById('camStatusBtn');
+  const dot  = document.getElementById('camStatusDot');
+  const txt  = document.getElementById('camStatusText');
+  if (!btn) return;
+  btn.className = 'cam-status-btn';
+  if (type === 'idle')     { txt.textContent = 'CÂMERA OFF'; }
+  else if (type === 'scanning') { btn.classList.add('on');    txt.textContent = 'AO VIVO'; }
+  else if (type === 'calib')    { btn.classList.add('on');    txt.textContent = 'CALIBRANDO'; }
+  else if (type === 'learn')    { btn.classList.add('on');    txt.textContent = 'APRENDENDO'; }
+  else if (type === 'live')     { btn.classList.add('live');  txt.textContent = '● LIVE'; }
+  else if (type === 'alert')    { btn.classList.add('alert'); txt.textContent = text; }
+  else if (type === 'done')     { btn.classList.add('on');    txt.textContent = 'CONCLUÍDO'; }
+  else { txt.textContent = text; }
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.className = 'toast show';
+  t.textContent = msg;
+  setTimeout(()=>t.classList.remove('show'), 2800);
+}
+
+function showToastWarn(msg) {
+  const t = document.getElementById('toast');
+  t.className = 'toast warn show';
+  t.textContent = msg;
+  setTimeout(()=>t.classList.remove('show'), 3500);
+}
+
+// ═══════════════════════════════════════════════════════
+//  GRID SETTINGS
+// ═══════════════════════════════════════════════════════
+let gridCols = 5;
+let gridRows = 20;
+
+function toggleGridControls() {
+  const body  = document.getElementById('gcBody');
+  const arrow = document.getElementById('gcArrow');
+  const open  = body.style.display !== 'none' && body.style.display !== '';
+  body.style.display  = open ? 'none' : 'flex';
+  arrow.className     = open ? 'gc-arrow' : 'gc-arrow open';
+}
+
+function applyGridSettings() {
+  const cols   = parseInt(document.getElementById('gcCols').value);
+  const rows   = parseInt(document.getElementById('gcRows').value);
+  const gap    = parseInt(document.getElementById('gcGap').value);
+  const radius = parseInt(document.getElementById('gcRadius').value);
+  const size   = parseInt(document.getElementById('gcSize').value);
+
+  document.getElementById('gcColsVal').textContent   = cols;
+  document.getElementById('gcRowsVal').textContent   = rows;
+  document.getElementById('gcGapVal').textContent    = gap + 'px';
+  document.getElementById('gcRadiusVal').textContent = radius + 'px';
+  document.getElementById('gcSizeVal').textContent   = size === 0 ? 'AUTO' : size + 'px';
+
+  const root = document.documentElement;
+  root.style.setProperty('--grid-gap',     gap + 'px');
+  root.style.setProperty('--cell-radius',  radius + 'px');
+  root.style.setProperty('--grid-cols',    cols);
+  root.style.setProperty('--cell-min-size', size > 0 ? size + 'px' : '0px');
+
+  const grid = document.getElementById('implantGrid');
+  if (size > 0) {
+    grid.style.gridTemplateColumns = `repeat(${cols}, minmax(${size}px, 1fr))`;
+  } else {
+    grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  }
+  grid.style.gap = gap + 'px';
+
+  if (cols !== gridCols || rows !== gridRows) {
+    const newTotal = cols * rows;
+    const newState = new Array(newTotal).fill(0);
+    for (let i = 0; i < Math.min(gridState.length, newTotal); i++) newState[i] = gridState[i];
+    gridCols  = cols;
+    gridRows  = rows;
+    window._COLS  = cols;
+    window._ROWS  = rows;
+    window._TOTAL = newTotal;
+    gridState   = newState;
+    stableState = new Array(newTotal).fill(0);
+    voteBuffer  = Array.from({length: newTotal}, () => []);
+    voteCandidate = new Array(newTotal).fill(0);
+    voteCount   = new Array(newTotal).fill(0);
+    rebuildGridCells(cols, rows);
+    updateStats();
+    document.querySelector('.grid-title').textContent = `MAPA DO GABARITO — ${cols}×${rows}`;
+  }
+}
+
+function rebuildGridCells(cols, rows) {
+  const total = cols * rows;
+  const grid  = document.getElementById('implantGrid');
+  grid.innerHTML = '';
+  for (let i = 0; i < total; i++) {
+    const r = Math.floor(i / cols) + 1;
+    const c = (i % cols) + 1;
+    const cell = document.createElement('div');
+    cell.id        = 'cell_' + i;
+    cell.innerHTML = `<span class="cell-num">${r}.${c}</span>`;
+    cell.onclick   = () => cycleCell(i);
+    grid.appendChild(cell);
+    updateCellUI(i, false);
+  }
+}
+
+function resetGridSettings() {
+  document.getElementById('gcCols').value   = 20;
+  document.getElementById('gcRows').value   = 5;
+  document.getElementById('gcGap').value    = 4;
+  document.getElementById('gcRadius').value = 2;
+  document.getElementById('gcSize').value   = 0;
+  applyGridSettings();
+  showToast('CONFIGURAÇÃO PADRÃO RESTAURADA');
+}
+
+function getCOLS()  { return window._COLS  || 20; }
+function getROWS()  { return window._ROWS  || 5; }
+function getTOTAL() { return window._TOTAL || 100; }
+
+
+// ═══════════════════════════════════════════════════════
+//  MODO TESTE — permite clicar nas células sem câmera
+// ═══════════════════════════════════════════════════════
+let modoTesteAtivo = false;
+
+function toggleModoTeste() {
+  modoTesteAtivo = !modoTesteAtivo;
+  const btn = document.getElementById('btnTeste');
+  const gridControls = document.getElementById('gridControls');
+  const gridSection  = document.querySelector('.grid-section');
+
+  if (modoTesteAtivo) {
+    btn.textContent = '■ SAIR TESTE';
+    btn.style.background = 'linear-gradient(135deg,#5b21b6,#3b0764)';
+    gridControls.style.display = 'block';
+    document.getElementById('gcBody').style.display = 'none';
+    gridSection.style.display = 'block';
+    setStatus('scanning', 'MODO TESTE');
+    showToast('🧪 MODO TESTE — clique nas células para alternar estado');
+    // Add visual hint to grid
+    gridSection.style.border = '2px solid #7c3aed';
+    gridSection.style.boxShadow = 'inset 0 0 30px rgba(124,58,237,0.2)';
+  } else {
+    btn.textContent = '🧪 MODO TESTE';
+    btn.style.background = 'linear-gradient(135deg,#7c3aed,#5b21b6)';
+    // Only hide gridControls if camera is also off
+    if (!stream) {
+      gridControls.style.display = 'none';
+    }
+    gridSection.style.border = '1px solid var(--green)';
+    gridSection.style.boxShadow = 'inset 0 0 30px rgba(0,0,0,0.3)';
+    setStatus('idle', 'STANDBY');
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════
+buildGrid();
+updateStats();
+</script>
+</body>
+</html>
